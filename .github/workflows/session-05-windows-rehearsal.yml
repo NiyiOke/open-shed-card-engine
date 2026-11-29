@@ -1,0 +1,58 @@
+name: Session 5 Windows lab rehearsal
+
+on:
+  push:
+    branches: ['Niyi/session-05-windows-rehearsal-20261129']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: session-05-windows-rehearsal
+  cancel-in-progress: true
+
+jobs:
+  powershell:
+    runs-on: windows-2025
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.14.0'
+      - name: Verify pinned runtime and compare actual directory and file metadata
+        shell: pwsh
+        working-directory: baseline
+        run: |
+          Get-ComputerInfo -Property WindowsProductName,WindowsVersion,OsBuildNumber,OsArchitecture | Format-List
+          node -e "const fs=require('node:fs'); const out=[]; for(const p of ['fixtures','fixtures/players.txt']) { const f=fs.openSync(p,'r'); try { const path=fs.lstatSync(p,{bigint:true}); const fd=fs.fstatSync(f,{bigint:true}); const fields=['dev','ino','nlink','size','mtimeNs']; out.push({path:p, result:Object.fromEntries(fields.map(k=>[k,{path:String(path[k]), handle:String(fd[k]), equal:path[k]===fd[k]}]))}); } finally {fs.closeSync(f);} } console.log(JSON.stringify({node:process.version, platform:process.platform, arch:process.arch, libuv:process.versions.uv, out}, null, 2)); if(process.version!=='v22.14.0'||process.platform!=='win32') process.exit(1)"
+      - name: Check the exact released baseline on native Windows
+        shell: pwsh
+        working-directory: baseline
+        run: |
+          npm.cmd ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --userconfig=config/public-user.npmrc --globalconfig=config/public-global.npmrc --cache=.npm-cache
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline dependency preparation failed' }
+          node scripts/check-setup.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline setup was not ready' }
+          node --test test/lab.test.mjs
+          Write-Host "Original 38-test core exit: $LASTEXITCODE"
+          node --input-type=module -e "import {runCase} from './src/client.mjs'; const r=await runCase(); console.log(JSON.stringify({status:r.admission.status,events:r.events.map(({event,reason})=>({event,reason})),exited:r.processExited}));"
+      - name: Verify the Windows candidate and unchanged learner practice baseline
+        shell: pwsh
+        working-directory: candidate
+        run: |
+          npm.cmd ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --userconfig=config/public-user.npmrc --globalconfig=config/public-global.npmrc --cache=.npm-cache
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate dependency preparation failed' }
+          node scripts/check-setup.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate setup was not ready' }
+          node --test test/lab.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate core suite failed' }
+          node --input-type=module -e "import {runCase,CASES} from './src/client.mjs'; for(const [ix,c] of CASES.entries()) {const r=await runCase(c); console.log(JSON.stringify({case:ix+1,status:r.admission.status,exited:r.processExited})); if(!r.processExited || (ix===0 && r.admission.status!=='accepted')) process.exit(1);}"
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate demo failed' }
+          $practice = node --test practice/permission.test.mjs
+          $practiceExit = $LASTEXITCODE
+          $practice | Write-Host
+          if ($practiceExit -ne 1 -or -not ($practice -contains '# pass 2') -or -not ($practice -contains '# fail 1')) { throw 'Expected the untouched intentional practice failure' }
+          exit 0

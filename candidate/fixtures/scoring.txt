@@ -1,0 +1,1 @@
+Round wins are enabled; the optional 1,000-point scoring method is disabled in the pinned guide.

@@ -1,0 +1,1 @@
+A recommendation must use the playable card identifiers supplied by the deterministic game engine.

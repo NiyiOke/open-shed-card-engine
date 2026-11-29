@@ -1,0 +1,1 @@
+A stacked Draw card must meet or exceed the last Draw card value, not the accumulated penalty total.

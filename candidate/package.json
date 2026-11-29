@@ -1,0 +1,20 @@
+{
+  "name": "open-shed-session-05-mcp-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.14.0"
+  },
+  "scripts": {
+    "check:setup": "node scripts/check-setup.mjs",
+    "test": "node --test test/lab.test.mjs",
+    "demo": "node demo.mjs",
+    "practice": "node --test practice/permission.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.0.0",
+    "@modelcontextprotocol/server": "2.0.0",
+    "zod": "4.4.3"
+  }
+}
