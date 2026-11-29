@@ -27,6 +27,8 @@ jobs:
         working-directory: baseline
         run: |
           Get-ComputerInfo -Property WindowsProductName,WindowsVersion,OsBuildNumber,OsArchitecture | Format-List
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import {createHash} from 'node:crypto'; const entries=JSON.parse(readFileSync('../baseline-sha256.json','utf8')); for(const [p,h] of Object.entries(entries)) if(createHash('sha256').update(readFileSync(p)).digest('hex')!==h) throw Error('Released ZIP byte mismatch: '+p); console.log('Exact released ZIP files: '+Object.keys(entries).length);"
+          if ($LASTEXITCODE -ne 0) { throw 'Released ZIP bytes did not survive checkout' }
           node -e "const fs=require('node:fs'); const out=[]; for(const p of ['fixtures','fixtures/players.txt']) { const f=fs.openSync(p,'r'); try { const path=fs.lstatSync(p,{bigint:true}); const fd=fs.fstatSync(f,{bigint:true}); const fields=['dev','ino','nlink','size','mtimeNs']; out.push({path:p, result:Object.fromEntries(fields.map(k=>[k,{path:String(path[k]), handle:String(fd[k]), equal:path[k]===fd[k]}]))}); } finally {fs.closeSync(f);} } console.log(JSON.stringify({node:process.version, platform:process.platform, arch:process.arch, libuv:process.versions.uv, out}, null, 2)); if(process.version!=='v22.14.0'||process.platform!=='win32') process.exit(1)"
       - name: Check the exact released baseline on native Windows
         shell: pwsh
@@ -51,6 +53,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Candidate core suite failed' }
           node --input-type=module -e "import {runCase,CASES} from './src/client.mjs'; for(const [ix,c] of CASES.entries()) {const r=await runCase(c); console.log(JSON.stringify({case:ix+1,status:r.admission.status,exited:r.processExited})); if(!r.processExited || (ix===0 && r.admission.status!=='accepted')) process.exit(1);}"
           if ($LASTEXITCODE -ne 0) { throw 'Candidate demo failed' }
+          node --input-type=module -e "import assert from 'node:assert/strict'; import {mkdtemp,writeFile,rm} from 'node:fs/promises'; import {tmpdir} from 'node:os'; import {join} from 'node:path'; import {runCase} from './src/client.mjs'; import {SOURCE_FILE,SOURCE_TEXT} from './src/contract.mjs'; const root=await mkdtemp(join(tmpdir(),'s5-crlf-')); try {await writeFile(join(root,SOURCE_FILE),SOURCE_TEXT+'\r\n'); const r=await runCase({fixtureRoot:root}); assert.equal(r.admission.status,'accepted'); assert.equal(r.result.structuredContent.source.text,SOURCE_TEXT); console.log('CRLF fixture admitted with exact source text');} finally {await rm(root,{recursive:true,force:true});}"
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate CRLF fixture check failed' }
           $practice = node --test practice/permission.test.mjs
           $practiceExit = $LASTEXITCODE
           $practice | Write-Host

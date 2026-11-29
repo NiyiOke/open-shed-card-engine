@@ -15,7 +15,7 @@ async function windowsFixtureVolume(pinnedRoot, initialRoot) {
   const directory = await open(pinnedRoot, readFlags);
   try {
     const opened = await directory.stat(statOptions);
-    if (!opened.isDirectory() || opened.ino === 0n || opened.ino !== initialRoot.ino || opened.dev === 0n) {
+    if (!opened.isDirectory() || opened.ino === 0n || opened.ino !== initialRoot.ino || opened.dev === 0n || (initialRoot.dev !== 0n && opened.dev !== initialRoot.dev)) {
       throw new ReadBoundaryError('unsafe_root');
     }
     return opened.dev;
@@ -57,7 +57,9 @@ export async function createReader({ fixtureRoot, allowed, stalled = false, audi
     await assertPinnedRoot();
     const sourcePath = path.join(pinnedRoot, file);
     const before = await lstat(sourcePath, statOptions);
-    if (before.isSymbolicLink() || !before.isFile() || before.nlink !== 1n) throw new ReadBoundaryError('unsafe_file');
+    if (before.isSymbolicLink() || !before.isFile() || before.nlink !== 1n || (windows && before.ino === 0n)) {
+      throw new ReadBoundaryError('unsafe_file');
+    }
     if (path.dirname(await realpath(sourcePath)) !== pinnedRoot) throw new ReadBoundaryError('unsafe_path');
     audit({ event: 'read_started', requestId });
     if (stalled) {
@@ -92,6 +94,7 @@ export async function createReader({ fixtureRoot, allowed, stalled = false, audi
       const text = await handle.readFile({ encoding: 'utf8', signal });
       signal?.throwIfAborted();
       audit({ event: 'read_completed', requestId });
+      if (text.endsWith('\r\n')) return text.slice(0, -2);
       return text.endsWith('\n') ? text.slice(0, -1) : text;
     } finally {
       await handle.close();
