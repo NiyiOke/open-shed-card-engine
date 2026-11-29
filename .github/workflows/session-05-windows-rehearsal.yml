@@ -60,3 +60,41 @@ jobs:
           $practice | Write-Host
           if ($practiceExit -ne 1 -or -not ($practice -contains '# pass 2') -or -not ($practice -contains '# fail 1')) { throw 'Expected the untouched intentional practice failure' }
           exit 0
+      - name: Verify the exact Hub updater preserves a learner's existing work
+        shell: pwsh
+        run: |
+          $zip = Join-Path $PWD 'Open-Shed-S05-MCP-Windows-Update-v1.zip'
+          $expected = 'd9ffc8a799a36db4a616933909e498ca8f2cbb8f25358686bba9380450d5fa10'
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant() -ne $expected) { throw 'Published archive digest mismatch' }
+          $update = Join-Path $env:RUNNER_TEMP 'Session 5 update'
+          Expand-Archive -LiteralPath $zip -DestinationPath $update
+          $updater = Join-Path $update 'apply-update.mjs'
+          $lab = Join-Path $env:RUNNER_TEMP 'Existing Session 5 lab with spaces'
+          $originalFiles = Get-Content -LiteralPath 'baseline-sha256.json' -Raw | ConvertFrom-Json -AsHashtable
+          foreach ($file in $originalFiles.Keys) {
+            $dest = Join-Path $lab $file
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path 'baseline' $file) -Destination $dest
+          }
+          Add-Content -Encoding utf8NoBOM -LiteralPath (Join-Path $lab 'practice/permission.mjs') '// Synthetic learner edit; preserve this file.'
+          Set-Content -Encoding utf8NoBOM -LiteralPath (Join-Path $lab 'local-evidence.txt') 'Synthetic existing learner evidence; preserve this file.'
+          $preserve = @('practice/permission.mjs', 'practice/permission.test.mjs', 'local-evidence.txt', 'package-lock.json', 'test/lab.test.mjs')
+          $before = @{}
+          foreach ($p in $preserve) { $before[$p] = (Get-FileHash -LiteralPath (Join-Path $lab $p)).Hash }
+          node $updater $lab
+          if ($LASTEXITCODE -ne 0) { throw 'Update failed' }
+          $actual = (Get-FileHash -LiteralPath (Join-Path $lab 'src/reader.mjs')).Hash.ToLowerInvariant()
+          if ($actual -ne 'a0b4184bae9051d634558cefd2da954390c6aa922407e043889a13763550f1fc') { throw 'Wrong reader after update' }
+          node $updater $lab
+          if ($LASTEXITCODE -ne 0) { throw 'Repeated update did not succeed' }
+          foreach ($p in $preserve) { if ((Get-FileHash -LiteralPath (Join-Path $lab $p)).Hash -ne $before[$p]) { throw ('Learner file changed: ' + $p) } }
+          $backup = @(Get-ChildItem -LiteralPath $lab -Directory -Filter '.open-shed-reader-backup-*')
+          if ($backup.Count -ne 1 -or (Get-FileHash -LiteralPath (Join-Path $backup[0].FullName 'reader.mjs')).Hash.ToLowerInvariant() -ne '9b66d7d81ad3932bd3649875d53544e065b1744714eeca1a335e45c71dee61d6') { throw 'Missing or repeated original reader backup' }
+          Write-Host 'Updater applied only the reader and preserved modified practice, tests, lockfile and evidence. Repeated update used one backup.'
+          Push-Location -LiteralPath $lab
+          try {
+            npm.cmd ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --userconfig=config/public-user.npmrc --globalconfig=config/public-global.npmrc --cache=.npm-cache
+            if ($LASTEXITCODE -ne 0) { throw 'Could not prepare locked dependencies after the update' }
+            node --test test/lab.test.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Core suite failed after updating an existing lab' }
+          } finally { Pop-Location }
